@@ -159,3 +159,4 @@ A single perceptron cannot solve **XOR** because XOR is **not linearly separable
 ### 2. Crucial Viva Concepts
 - **Symmetry Breaking:** Initializing all weights to `0` causes every hidden neuron to compute identical activations and gradients, so they never specialize. Random initialization breaks symmetry.
 - **Vanishing Gradients with Sigmoid:** Since $\max \sigma'(z) = 0.25$ and saturates near `0` for large $|z|$, multiplying derivatives across many layers shrinks gradients exponentially toward `0` (solved in deep nets by **ReLU**).
+
