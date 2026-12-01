@@ -206,10 +206,6 @@ try:
         "SELECT * FROM gold_flight_anomalies WHERE snapshot_time = ?",
         [selected_snapshot],
     ).df()
-
-    df_dq = conn.cursor().execute(
-        "SELECT * FROM dq_audit_log ORDER BY snapshot_time ASC"
-    ).df()
 finally:
     conn.close()
 
@@ -245,6 +241,15 @@ df_filtered = df_current[
     & (df_current["altitude_ft"] <= alt_range[1])
 ]
 
+st.sidebar.download_button(
+    label="⬇️ Download Cleaned Data (CSV)",
+    data=df_filtered.to_csv(index=False).encode("utf-8"),
+    file_name=f"silver_flights_{selected_snapshot}.csv",
+    mime="text/csv",
+    use_container_width=True,
+    disabled=df_filtered.empty,
+)
+
 # Database Health Quick Stats in Sidebar
 st.sidebar.markdown("---")
 st.sidebar.markdown("#### 🗄️ Medallion Storage")
@@ -262,10 +267,9 @@ st.title("🛰️ Live Airspace Telemetry & Congestion Radar")
 st.caption(f"**Bounding Box:** Indian Airspace (6.0°N–37.0°N, 68.0°E–97.5°E) | **Current Snapshot:** `{selected_snapshot}` ({utc_dt})")
 
 # Tab Navigation
-tab1, tab2, tab3 = st.tabs([
+tab1, tab2 = st.tabs([
     "📡 Live Airspace Radar",
     "📊 Congestion & Telemetry Analytics",
-    "🛠️ Pipeline Health & Data Quality",
 ])
 
 
@@ -471,124 +475,4 @@ with tab2:
         )
     else:
         st.success("✅ No critical operational anomalies detected in this snapshot.")
-
-
-# =========================================================
-# TAB 3: Pipeline Health & Data Quality (The Secret Weapon)
-# =========================================================
-with tab3:
-    st.subheader("🛠️ Medallion Architecture Data Quality & SLA Health")
-    st.caption("Audited by `dq_audit_log` Table inside DuckDB. Proves idempotent deduplication, null drop rates, and pipeline throughput.")
-
-    if not df_dq.empty:
-        # Top DQ Metrics
-        total_runs = len(df_dq)
-        total_raw = df_dq["raw_row_count"].sum()
-        total_silver = df_dq["silver_row_count"].sum()
-        total_null_geo = df_dq["null_geo_dropped"].sum()
-        total_dups = df_dq["duplicates_removed"].sum()
-        avg_pass_rate = df_dq["pass_rate_pct"].mean()
-
-        dq1, dq2, dq3, dq4, dq5 = st.columns(5)
-        with dq1:
-            st.metric("Total Snapshots Audited", f"{total_runs}")
-        with dq2:
-            st.metric("Total Raw Bronze Rows", f"{total_raw:,}")
-        with dq3:
-            st.metric("Total Silver Clean Rows", f"{total_silver:,}")
-        with dq4:
-            st.metric("Null Geo Coordinates Dropped", f"{total_null_geo:,}")
-        with dq5:
-            st.metric("Average Pass Rate", f"{avg_pass_rate:.1f}%")
-
-        col_dq_l, col_dq_r = st.columns(2)
-
-        with col_dq_l:
-            st.markdown("##### 📈 Bronze Ingestion vs. Silver Clean Rows Across Time")
-            fig_throughput = go.Figure()
-            fig_throughput.add_trace(
-                go.Scatter(
-                    x=df_dq["snapshot_time"].astype(str),
-                    y=df_dq["raw_row_count"],
-                    name="Bronze Raw Rows",
-                    mode="lines+markers",
-                    line=dict(color="#58a6ff", width=2),
-                )
-            )
-            fig_throughput.add_trace(
-                go.Scatter(
-                    x=df_dq["snapshot_time"].astype(str),
-                    y=df_dq["silver_row_count"],
-                    name="Silver Clean Rows",
-                    mode="lines+markers",
-                    line=dict(color="#2ea043", width=2, dash="dot"),
-                )
-            )
-            fig_throughput.update_layout(
-                template="plotly_dark",
-                paper_bgcolor="#0d1117",
-                plot_bgcolor="#161b22",
-                height=380,
-                xaxis_title="Snapshot ID",
-                yaxis_title="Record Count",
-                legend=dict(orientation="h", y=1.1, x=0.5, xanchor="center"),
-                margin=dict(l=20, r=20, t=30, b=20),
-            )
-            st.plotly_chart(fig_throughput, use_container_width=True)
-
-        with col_dq_r:
-            st.markdown("##### 🛡️ Data Quality Pass Rate & Dropped Records")
-            fig_audit = go.Figure()
-            fig_audit.add_trace(
-                go.Bar(
-                    x=df_dq["snapshot_time"].astype(str),
-                    y=df_dq["null_geo_dropped"],
-                    name="Null Geo Dropped",
-                    marker_color="#f85149",
-                )
-            )
-            fig_audit.add_trace(
-                go.Bar(
-                    x=df_dq["snapshot_time"].astype(str),
-                    y=df_dq["duplicates_removed"],
-                    name="Dups Removed",
-                    marker_color="#d29922",
-                )
-            )
-            fig_audit.add_trace(
-                go.Scatter(
-                    x=df_dq["snapshot_time"].astype(str),
-                    y=df_dq["pass_rate_pct"],
-                    name="Pass Rate (%)",
-                    yaxis="y2",
-                    mode="lines+markers",
-                    line=dict(color="#39d353", width=2),
-                )
-            )
-            fig_audit.update_layout(
-                template="plotly_dark",
-                paper_bgcolor="#0d1117",
-                plot_bgcolor="#161b22",
-                height=380,
-                xaxis_title="Snapshot ID",
-                yaxis_title="Dropped Count",
-                yaxis2=dict(
-                    title="Pass Rate (%)",
-                    overlaying="y",
-                    side="right",
-                    range=[80, 105],
-                ),
-                legend=dict(orientation="h", y=1.1, x=0.5, xanchor="center"),
-                margin=dict(l=20, r=20, t=30, b=20),
-            )
-            st.plotly_chart(fig_audit, use_container_width=True)
-
-        st.markdown("##### 📋 Complete Data Quality Audit Log (`dq_audit_log`)")
-        st.dataframe(
-            df_dq.sort_values(by="snapshot_time", ascending=False),
-            use_container_width=True,
-            hide_index=True,
-        )
-    else:
-        st.info("No DQ audit records found.")
 
